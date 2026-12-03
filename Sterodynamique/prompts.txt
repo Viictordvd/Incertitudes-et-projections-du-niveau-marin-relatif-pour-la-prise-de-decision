@@ -1,0 +1,444 @@
+Je souhaite contraindre des projections d'élévation du niveau de la mer à l'aide de l'inférence Bayésienne.
+Je m'intéresse à la composante stérodynamique (en mm/an).
+
+J'ai pour objectif finale d'obtenir la distribution posterior P(theta|X) de la composante stérodynamique entre les années 1950 et 2100.
+J'ai déjà construit le prior : j'ai un fichier csv qui contient pour chaque années les quantiles de la distribution prior P(theta). 
+Pour générer P(theta) j'ai donc utilisé plusieurs distributions que je connais et j'aimerai obtenir le posterior de chacune d'elle.
+
+Maintenant je veux construire la vraisemblance : P(X|theta).
+
+1) Je n'ai pas des données sur toute la période (c'est logique), donc est ce que je peux construire la vraisemblance que sur une 1993-2021 ?
+2) Comme la composante stérodynamique est difficile à isoler des observations marégraphiqes, je vais pour l'instant faire l'hyopthèse que je connais déjà les observations. Je dois représenter ces observations comme une variable aléatoire ou déterministe? Sachant que pour chaque année je dois avoir des valeurs différentes.
+3) Pour l'instant on ne s'intéresse pas à construire le posterior, je le ferai plus tard
+
+-------------------------------------------
+
+
+J'ai téléchargé des fichiers .nc de SODA3 
+indication sur le site : Monthly Files Roughly 500 monthly average files on a regular 1/2°x1/2° Mercator grid at 50 z* vertical levels. (Ocean: 286Mb / Ice: 15Mb)
+
+exemple de structure d'un des fichiers (pour l'année 1990 par exemple).
+=== STRUCTURE DU FICHIER === 
+<xarray.Dataset> Size: 3GB Dimensions: (time: 12, st_ocean: 50, yt_ocean: 330, xt_ocean: 720, sw_ocean: 50, yu_ocean: 330, xu_ocean: 720) Coordinates: * time (time) datetime64[ns] 96B 1990-01-18T01:00:00 ... 1990-12-16... * st_ocean (st_ocean) float64 400B 5.034 15.1 ... 5.185e+03 5.395e+03 * yt_ocean (yt_ocean) float64 3kB -74.75 -74.25 -73.75 ... 89.25 89.75 * xt_ocean (xt_ocean) float64 6kB 0.25 0.75 1.25 ... 358.8 359.2 359.8 * sw_ocean (sw_ocean) float64 400B 5.034 15.1 ... 5.185e+03 5.395e+03 * yu_ocean (yu_ocean) float64 3kB -74.5 -74.0 -73.5 ... 89.0 89.5 90.0 * xu_ocean (xu_ocean) float64 6kB 0.5 1.0 1.5 2.0 ... 359.0 359.5 360.0 Data variables: temp (time, st_ocean, yt_ocean, xt_ocean) float32 570MB ... salt (time, st_ocean, yt_ocean, xt_ocean) float32 570MB ... wt (time, sw_ocean, yt_ocean, xt_ocean) float32 570MB ... ssh (time, yt_ocean, xt_ocean) float32 11MB ... mlt (time, yt_ocean, xt_ocean) float32 11MB ... mlp (time, yt_ocean, xt_ocean) float32 11MB ... mls (time, yt_ocean, xt_ocean) float32 11MB ... net_heating (time, yt_ocean, xt_ocean) float32 11MB ... u (time, st_ocean, yu_ocean, xu_ocean) float32 570MB ... v (time, st_ocean, yu_ocean, xu_ocean) float32 570MB ... taux (time, yu_ocean, xu_ocean) float32 11MB ... tauy (time, yu_ocean, xu_ocean) float32 11MB ... ... nco_openmp_thread_number: 1 === VARIABLES === ['temp', 'salt', 'wt', 'ssh', 'mlt', 'mlp', 'mls', 'net_heating', 'u', 'v', 'taux', 'tauy'] 
+
+J'ai besoin d'extraire la composante stérodynamique de l'élévation du niveau de la mer.
+
+Je veux reproduire une certaine méthodologie, décrite par :
+Some models also assimilate data from satellite altimetry, which includes the influence of other contributors on sea level and makes it difficult to know if the output of the reanalysis is ODSL or geocentric 
+sea level. We use here the Simple Ocean Data Assimilation (SODA3.4.2; Carton et al., 2018), which does not assimilate altimetry data. The data cover the period 1980 to 2020 and have a resolution of 0.5° × 0.5° 
+and 50 vertical levels on a Mercator grid. Atmospheric surface forcing is from ERA-interim, and the COARE4 bulk formula is used. To make sure to obtain ODSL from the model output, the global mean sea level 
+is removed for each year. The wind influence is also removed using a multi-linear regression between ODSL and zonal and meridional wind from ERA- interim
+
+Aide moi a écrire un code python pour reproduire cela. En sortie j'ai besoin d'avoir une valeur par an d'ODSL en mm/an par pixel. Pour information j'ai téléchargé tous les fichiers SODA et ils sont rangé dans data/SODA3(/soda3.15.2_mn_ocean_reg_1990.nc par exemple) J'ai de 1990 à 2024
+Dans un premier temps on ne va pas faire la correction du vent. De plus je travaille avec une grille de 181 * 360 (longitude lattitude), est ce qu'on doit convertir la grille vers cette convention ?
+
+---
+
+J'ai ce code : 
+soda = xr.open_mfdataset(r"../data/SODA3/*.nc")[['temp', 'salt', 'ssh']]
+print(xr.open_mfdataset(r"../data/SODA3/*.nc"))
+<xarray.Dataset> Size: 117GB
+Dimensions:      (time: 480, st_ocean: 50, yt_ocean: 330, xt_ocean: 720,
+                  sw_ocean: 50, yu_ocean: 330, xu_ocean: 720)
+Coordinates:
+  * time         (time) datetime64[ns] 4kB 1980-01-16T01:00:00 ... 2019-12-17...
+  * st_ocean     (st_ocean) float64 400B 5.034 15.1 ... 5.185e+03 5.395e+03
+  * yt_ocean     (yt_ocean) float64 3kB -74.75 -74.25 -73.75 ... 89.25 89.75
+  * xt_ocean     (xt_ocean) float64 6kB 0.25 0.75 1.25 ... 358.8 359.2 359.8
+  * sw_ocean     (sw_ocean) float64 400B 5.034 15.1 ... 5.185e+03 5.395e+03
+  * yu_ocean     (yu_ocean) float64 3kB -74.5 -74.0 -73.5 ... 89.0 89.5 90.0
+  * xu_ocean     (xu_ocean) float64 6kB 0.5 1.0 1.5 2.0 ... 359.0 359.5 360.0
+Data variables:
+    temp         (time, st_ocean, yt_ocean, xt_ocean) float32 23GB dask.array<chunksize=(12, 50, 330, 720), meta=np.ndarray>
+    salt         (time, st_ocean, yt_ocean, xt_ocean) float32 23GB dask.array<chunksize=(12, 50, 330, 720), meta=np.ndarray>
+    wt           (time, sw_ocean, yt_ocean, xt_ocean) float32 23GB dask.array<chunksize=(12, 50, 330, 720), meta=np.ndarray>
+    ssh          (time, yt_ocean, xt_ocean) float32 456MB dask.array<chunksize=(12, 330, 720), meta=np.ndarray>
+    mlt          (time, yt_ocean, xt_ocean) float32 456MB dask.array<chunksize=(12, 330, 720), meta=np.ndarray>
+    mlp          (time, yt_ocean, xt_ocean) float32 456MB dask.array<chunksize=(12, 330, 720), meta=np.ndarray>
+    mls          (time, yt_ocean, xt_ocean) float32 456MB dask.array<chunksize=(12, 330, 720), meta=np.ndarray>
+    net_heating  (time, yt_ocean, xt_ocean) float32 456MB dask.array<chunksize=(12, 330, 720), meta=np.ndarray>
+    u            (time, st_ocean, yu_ocean, xu_ocean) float32 23GB dask.array<chunksize=(12, 50, 330, 720), meta=np.ndarray>
+    v            (time, st_ocean, yu_ocean, xu_ocean) float32 23GB dask.array<chunksize=(12, 50, 330, 720), meta=n
+
+weights = np.cos(np.deg2rad(soda.yt_ocean))
+soda_weighted = soda.weighted(weights)
+
+soda_global_month = soda_weighted.mean(['xt_ocean', 'yt_ocean'])
+soda_global_month_cm = soda_global_month.ssh*100
+
+soda_global_year = soda_global_month.ssh.groupby(soda.time.dt.year).mean('time')
+soda_global_year_cm = soda_global_year*100
+
+lat_dunkerque,lon_dunkerque = 51, 2.5 # Coordonnées du pixel de Dunkerque
+
+pixels_near_netherlands = [[52, 3],[52.5, 3],[53, 3],[53.5, 3],[54, 3], # pixels proches des pays-bas
+                           [52, 3.5],[52.5, 3.5],[53, 3.5],[53.5, 3.5],[54, 3.5],
+                           [52, 4],[52.5, 4],[53, 4],[53.5, 4],[54, 4],
+                           [53, 4.5],[53.5, 4.5],[54, 4.5],[54.5, 4.5],
+                           [53.5, 5],[54, 5],[54.5, 5],
+                           [53.5, 5.5],[54, 5.5],[54.5, 5.5],[55, 5.5],
+                           [53.5, 6],[54, 6],[54.5, 6],[55, 6],
+                           [54, 6.5],[54.5, 6.5],[55, 6.5],
+                           [54, 7],[54.5, 7],[55, 7],]
+
+### Extraction des données pour Dunkerque ###
+data_dunkerque = soda.sel(yt_ocean=lat_dunkerque, xt_ocean=lon_dunkerque, method='nearest')['ssh'] 
+
+soda_dunkerque_year = data_dunkerque.groupby(soda.time.dt.year).mean('time')
+soda_dunkerque_year_cm = soda_dunkerque_year*100
+
+# on retire la moyenne globale
+soda_dunkerque_year_clean = soda_dunkerque_year - soda_global_year.values 
+soda_dunkerque_year_cm_clean = soda_dunkerque_year_cm - soda_global_year_cm.values
+
+### Extraction des données pour les Pays-Bas ###
+lats_list = [p[0] for p in pixels_near_netherlands] # Extraction séparée des listes de latitudes et longitudes
+lons_list = [p[1] for p in pixels_near_netherlands]
+
+# 2. Conversion en DataArray Xarray pour l'indexation vectorielle automatique
+# On crée une dimension virtuelle commune 'pixel' pour lier chaque couple lat/lon
+lat_indexer = xr.DataArray(lats_list, dims="pixel")
+lon_indexer = xr.DataArray(lons_list, dims="pixel")
+
+# 3. Extraction de TOUS les pixels d'un coup avec la méthode du plus proche voisin ('nearest')
+soda_netherlands = soda.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method='nearest')['ssh']
+soda_netherlands_year = soda_netherlands.groupby(soda.time.dt.year).mean('time')
+
+# correction globale à chaque pixel
+soda_netherlands_year_clear = soda_netherlands_year - soda_global_year
+soda_netherlands_year_cm_clear = soda_netherlands_year_clear * 100
+
+# Calcul de la trajectoire moyenne de la zone (moyenne sur la dimension 'pixel')
+soda_netherlands_year_cm_clear_mean = soda_netherlands_year_cm_clear.mean(dim='pixel')
+soda_netherlands_year_clear_mean = soda_netherlands_year_clear.mean(dim='pixel')
+
+J'ai besoin d'enlever l'influence du vent "zonal" et "meridional" en faisant une regression multi-linéaire entre ODSL et le vent. Aide moi en rappelant la théorie et en donnant le code
+
+------
+J'ai récupéré les données de modèles CMIP6 lié à l'élévation du niveau de la mer, et je m'intéresse aux variables zos / zostoga.
+models = ['ACCESS-CM2', 'ACCESS-ESM1-5', 'CanESM5', 'CanESM5-CanOE', 'CMCC-CM2-SR5', 'CNRM-CM6-1', 'CNRM-CM6-1-HR', 'CNRM-ESM2-1', 'EC-Earth3', 'EC-Earth3-Veg', 'HadGEM3-GC31-LL', 'INM-CM5-0', 'IPSL-CM6A-LR', 'MIROC6', 'MPI-ESM1-2-HR', 'MPI-ESM1-2-LR', 'MRI-ESM2-0', 'NorESM2-LM', 'NorESM2-MM', 'UKESM1-0-LL']
+
+J'ai fait une regression linéaire zos contre zostoga et j'obtiens des fingerprints pour chaque modele.
+fingerprints = [f"../data/F/{m}/F_Omon_{m}_ssp585_185001-210012_dedrifted_0mean_1deg_ibe.nc" for m in models]
+
+Je fais une SVD sur la matrice multi-modèles et je regarde les cartes liés au différentes composantes. J'obtiens des cartes avec des signatures particulières.
+Je suspecte que j'observe des cartes d'indices climatiques (ENSOPDO, NAO, AMO, IOD, etc). Je ne suis pas familier avec ces indices climatiques. Comment faire pour obtenir une carte de la correlation entre ces indices et SLR ?
+
+-----
+years = 150 # 1950 - 2099
+annees = np.arange(1950, 1950 + years)
+
+def generate_C():
+    a = np.random.exponential(1)
+    b = np.random.normal(1.3,1)
+
+    sigma = np.random.exponential(1,years)
+    e = np.random.normal(0, sigma)
+
+    T = pd.read_csv('../data/Global_Mean_Temperature/Global_mean_Temperature_SSP5_85_1950_2100.csv')['Mean'].to_numpy()
+
+    C = a*T + b + e
+    return C
+
+Stero_dunkerque = np.zeros((N,years))
+for i in range(N):
+    Stero_dunkerque[i] = generate_C() * F_star_Dunkerque[i]
+On génère la composante stérodynamique à Dunkerque : $y_{Stéro}(t,x = \text{Dunkerque}) = C(t) F^*(x = \text{Dunkerque})$
+# quantiles 0.05 / 0.5 / 0.95
+mean_stero = np.mean(Stero_dunkerque, axis=0)
+p05_stero = np.percentile(Stero_dunkerque, 5, axis=0)
+p95_stero = np.percentile(Stero_dunkerque, 95, axis=0)
+index_annees = range(1950, 1950 + years)
+
+percentiles_liste = np.arange(0, 101)  # Crée un tableau [0, 1, 2, ..., 100]
+tous_percentiles = np.percentile(Stero_dunkerque, percentiles_liste, axis=0)
+
+data_dict = {}
+for idx, p in enumerate(percentiles_liste):
+    data_dict[f'p{p}'] = tous_percentiles[idx]
+
+# 4. Création du DataFrame et export en CSV
+df_tous_percentiles = pd.DataFrame(data_dict, index=index_annees)
+
+nom_fichier = "stero_dunkerque_PRIOR.csv"
+df_tous_percentiles.to_csv(nom_fichier, index_label='Annee', sep=';')
+
+Dans un autre notebook je fais :
+
+def compute_temporal_posterior(csv_path):
+    # 1. Chargement du prior complet (1950 à 2100)
+    df_prior = pd.read_csv(csv_path, sep=';', index_col='Annee')
+    all_years = df_prior.index.values
+    
+    # Extraction des numéros de quantiles (0 à 100)
+    quantiles_idx = np.array([int(c.replace('p', '')) for c in df_prior.columns])
+    n_quantiles = len(quantiles_idx)
+    
+    # Transformation des données en une matrice numpy (Années x Quantiles)
+    # Shape : (151, 101) pour 1950-2100
+    prior_matrix = df_prior.values 
+    
+    # 2. Masque pour isoler la période d'observation 1993-2021 dans la matrice
+    obs_years = np.arange(1993, 2019)
+    obs_mask = np.isin(all_years, obs_years)  # Vecteur booléen
+    
+    # Paramètres de votre observation N(1, 1.2)
+    # Nous créons un faux jeu d'observations calé sur la moyenne (1.0 mm/an) 
+    mu_obs = -0.03
+    sigma_obs = 0.36
+    observed_data = np.full(len(obs_years), mu_obs)
+    
+    # 3. Définition du modèle probabiliste avec PyMC
+    with pm.Model() as model:
+        # Prior sur le choix du quantile : on suppose a priori que tous les quantiles (0 à 100) sont équiprobables
+        quantile_latent = pm.DiscreteUniform("quantile_latent", lower=0, upper=n_quantiles - 1)
+        
+        # Mapping : conversion de la matrice numpy en variable PyMC
+        # On passe la matrice complète (1950-2100) au modèle
+        prior_tensor = pm.Data("prior_tensor", prior_matrix)
+        
+        # Sélection de la trajectoire complète correspondant au quantile échantillonné
+        # Shape: (151,) -> Une valeur par an de 1950 à 2100
+        full_trajectory = prior_tensor[:, quantile_latent]
+        
+        # Extraction de la portion 1993-2021 pour la vraisemblance
+        model_predictions_obs = full_trajectory[obs_mask]
+        
+        # Définition de la Vraisemblance (Likelihood) sur 1993-2021
+        likelihood = pm.Normal("X_obs", mu=model_predictions_obs, sigma=sigma_obs, observed=observed_data)
+        
+        # Variables Déterministes pour stocker les trajectoires complètes au cours de l'échantillonnage
+        # C'est ce qui nous donnera le posterior dépendant du temps !
+        pm.Deterministic("posterior_trajectory", full_trajectory)
+        
+        # 4. Échantillonnage MCMC
+        print("Lancement de l'échantillonnage MCMC...")
+        trace = pm.sample(draws=2000, tune=1000, return_inferencedata=True)
+        
+    # 5. Extraction et exploitation du Posterior
+    # Récupération des trajectoires échantillonnées (Shape : chaines * tirages, 151)
+    post_trajectories = trace.posterior["posterior_trajectory"].values
+    post_trajectories = post_trajectories.reshape(-1, prior_matrix.shape[0])
+    
+    # Calcul des quantiles mis à jour (posterior) pour chaque année
+    # On calcule les percentiles 5%, 50% (médiane) et 95% du posterior
+    posterior_q05 = np.percentile(post_trajectories, 5, axis=0)
+    posterior_q50 = np.percentile(post_trajectories, 50, axis=0)
+    posterior_q95 = np.percentile(post_trajectories, 95, axis=0)
+    
+    # Quantiles d'origine (Prior) pour comparaison
+    prior_q05 = df_prior['p5'].values
+    prior_q50 = df_prior['p50'].values
+    prior_q95 = df_prior['p95'].values
+    
+    # 6. Tracé graphique des résultats temporels (1950-2100)
+    plt.figure(figsize=(12, 6))
+    
+    # Zone du Prior (en gris)
+    plt.fill_between(all_years, prior_q05, prior_q95, color='gray', alpha=0.3, label='Prior Incertitude (90%)')
+    plt.plot(all_years, prior_q50, color='gray', linestyle='--', alpha=0.7, label='Prior Médiane (p50)')
+    
+    # Zone du Posterior contraint par les données (en bleu)
+    plt.fill_between(all_years, posterior_q05, posterior_q95, color="#24b41f", alpha=0.3, label='Posterior Incertitude (90%)')
+    plt.plot(all_years, posterior_q50, color='#24b41f', lw=2.5, label='Posterior Médiane')
+    
+    # Zone des observations (1993-2021) pour repère
+    plt.axvspan(1993, 2021, color='orange', alpha=0.3, label='Contrainte (1993-2019)')
+    
+    # Habillage
+    plt.title('Impact de la contrainte Bayésienne sur la composante stérodynamique (1950-2100)', fontsize=12, fontweight='bold')
+    plt.xlabel('Années', fontsize=10)
+    plt.ylabel('Composante stérodynamique (mm/an)', fontsize=10)
+    plt.grid(True, linestyle='--', alpha=0.5)
+    plt.legend(loc='upper left')
+    
+    plt.show()
+    
+    return trace
+
+# Pour exécuter le calcul :
+trace = compute_temporal_posterior("stero_dunkerque_PRIOR.csv")
+
+Donne moi la théorie derriere ce code et explique ce que je fais. J'ai compris ce qu'est le prior, j'ai besoin de comprendre comment on calcule le posterior
+
+---
+
+prior
+Les trajectoires possibles sont stockées dans la matrice $Q$:$$Q = \begin{pmatrix}
+q_{1950,0} & q_{1950,2} & \cdots & q_{1950,100}\\
+q_{1951,1} & q_{1951,2} & \cdots & q_{1951,100}\\
+\vdots  & \vdots & \ddots & \vdots\\
+q_{2100,1} & q_{2100,2} & \cdots & q_{2100,100}\\
+\end{pmatrix} $$
+Cette matrice contient une trajectoire de 1950 à 2100 pour chacun des $101$ quantiles.
+On attribue *a priori* à chacun des quantiles de $Q$ une probabilité uniforme. On peut modéliser cela à l'aide d'une variable aléatoire discrète uniforme : $Z \sim \mathcal{U}(\{1,...,n\})$ où $Z$ représente ainsi la trajectoire sélectionnée. 
+
+La probabilité que $Z$ sélectionne le quantile $j$ est $P(Z=j) = \frac{1}{101}$.
+## vraisemblance $L$
+La vraisemblance compare les trajectoires (= les quantiles) possibles aux observations. Pour chaque quantile $j$ on a une valeur de vraisemblance associée : $$L_j = P(y|Z=j)$$ avec $y$ les observations. On note $L = [L_1, ..., L_j, ... L_{101}]$
+
+Nous avons des observations sur la période $\tau_{obs} = \{1993, ... , 2019\}$, $N_{obs} = 27$ ans.
+Les $K$ observations que nous avons obtenues suivent des lois gaussiennes. 
+On synthétise l'information en utilisant une mixture gaussienne avec des poids $w_k$ associés (en respectant $\sum_{k=1}^Kw_k=1$ ). La densité $m$ de cette mixture gaussienne est donnée par :$$m(x) = \sum_{k=1}^K w_k f_{\mathcal{N}}(x,\mu_k,\sigma_k^2)  \quad x \in \mathbb{R}$$ avec $f_{\mathcal{N}}(x,\mu_k,\sigma_k^2) = \frac{1}{\sigma_k\sqrt{2 \pi}}e^{-\frac{1}{2}(\frac{x-\mu_k}{\sigma_k})^2}$ la densité classique d'une gaussienne.
+
+Les observations que nous avons représentent des valeurs moyennes temporelle sur cette période. Pour pouvoir les comparer aux trajectoires possibles, j'ai besoin d'obtenir une moyenne de ces trajectoires sur la période d'observation : $$\bar{X}_{obs,j} = \frac{1}{N_{obs}} \sum_{t \in \tau_{obs}} q_{t,j}$$
+
+Pour obtenir la vraisemblance associé à chaque quantile $j$, il reste à évaluer la densité de la mixture gaussienne en les points $\bar{X}_{obs,j}$ :
+$$L_j = m(\bar{X}_{obs,j})$$
+## evidence $E$
+Le dénominateur s'écrit simplement $P(y) = \sum_{j=1}^{101} P(y|Z=j) P(Z=j)$ avec la formule des probabilités totales. On reconnait les termes liés à la vraisemblance et au prior, il suffit de remplacer : $P(y) = \sum_{i=1}^{101} L_i \frac{1}{101} = E$
+
+## posterior
+Pour construire les trajectoires liée à la distributions posterior, il faut mettre a jour la matrice $Q$ en utilisant la formule de Bayes qui fait appel aux termes calculés précédemment.
+
+$$P(Z = j | y) = \frac{P(y|Z=j) P(Z=j)}{P(y)} = \frac{L_j\frac{1}{101}}{E} = \frac{L_j}{\sum_{i=1}^{101} L_i}$$
+On obtient ainsi pour trajectoire une probabilité posterior associée : $w^{post} = [w_{1}^{post},...,w_{101}^{post}]$ avec $w_{i}^{post} = P(Z = j |y)$.
+
+Une fois les probabilités a posteriori $w^{post}$ calculées, il est possible de reconstruire une nouvelle distribution de quantiles en tenant compte de l'information apportée par les observations.
+
+Il est important de noter que les probabilités a posteriori ne modifient pas directement les valeurs des trajectoires initiales. Elles modifient le poids associé à chacune d'entre elles. On conserve donc les trajectoires initiales dans la matrice $Q$, mais on leur associe désormais une distribution de probabilité non uniforme.
+
+Pour obtenir les nouveaux quantiles, on procède année par année. Pour une année $t$ donnée, on dispose des $101$ quantiles : $Q_t=[q_{t,1},...,q_{t,101}]$ de $X_t$.
+Chaque valeur $q_{t,j}$ est associée à une probabilité a posteriori $w_j^{post}$.
+
+On calcule ensuite les probabilités cumulées associées aux valeurs triées :$$F_{X_t}(q_{t,j}) = P(X_t \leq q_{t,j}) = \sum_{i=1}^{j} w_{i}^{post}$$
+La fonction de répartition discrète a posteriori s'écrit donc : $F_{X_t}(x) = \sum_{j=1}^{101} w_j^{post} \mathbb{1}(q_{t,j}\leq x)$
+
+On cherche ensuite à déterminer les valeurs correspondant aux différents niveaux de quantiles souhaités. On conserve ici les 101 niveaux de quantiles initiaux, compris entre 0 % et 100 %, avec un pas de 1 % : $\alpha \in \{0,0.01,0.02,...,0.99,1\}$
+
+Pour chaque niveau $\alpha$, le quantile a posteriori correspond à la première valeur dont la probabilité cumulée est supérieure ou égale à $\alpha$. Mathématiquement, on définit le quantile a posteriori d'ordre $\alpha$ par : $$\boxed{ Q_t^{post}(\alpha) = \inf\{x \in \mathbb{R}:F_{X_t}(x)\geq\alpha\} }$$On obtient ainsi, pour chaque année $t$, 101 nouveaux quantiles qui tiennent compte des probabilités a posteriori des trajectoires initiales.
+
+En répétant cette opération pour chacune des années de 1950 à 2100, on construit une nouvelle matrice $$Q^{post} = \begin{pmatrix} q_{1950,0}^{post} & q_{1950,1}^{post} & \cdots & q_{1950,100}^{post}\\ q_{1951,0}^{post} & q_{1951,1}^{post} & \cdots & q_{1951,100}^{post}\\ \vdots & \vdots & \ddots & \vdots\\ q_{2100,0}^{post} & q_{2100,1}^{post} & \cdots & q_{2100,100}^{post} \end{pmatrix}$$
+
+Cette matrice représente donc la distribution des trajectoires après prise en compte des observations.
+
+Contrairement à la matrice initiale $Q$, qui repose sur une distribution uniforme des 101 trajectoires, la matrice $Q^{post}$ représente les quantiles d'une distribution discrète pondérée par les probabilités a posteriori.
+
+Dis moi si ma démarche est cohérente.
+De plus voici mon code : 
+
+df_prior, years, _ = load_prior_data("stero_dunkerque_PRIOR.csv")
+obs_years = np.arange(1993, 2019 + 1)
+obs_mask = np.isin(years, obs_years)
+Q = df_prior.values
+
+weights = np.array([1,1,1])
+weights = weights/np.sum(weights)
+
+mus = np.array([-0.18, 0.2, 0.8])
+sigmas = np.array([0.36, 0.32, 0.27])
+
+def bayesian_uptade(Q, obs_mask, weights, mus, sigmas):
+    n_quantiles = Q.shape[1]
+    Z = np.ones(n_quantiles) / n_quantiles
+    
+    X = Q[obs_mask, :].mean(axis=0)
+    L = np.zeros(n_quantiles)
+    for w, mu, sigma in zip(weights, mus, sigmas):
+        L += w * norm.pdf(X, loc=mu, scale=sigma)
+    
+    E = np.sum(L)/n_quantiles
+
+    w_post = L*Z/E
+    
+    Q_post = np.zeros_like(Q)
+    quantiles = np.arange(0.00, 1.01, 0.01)
+
+    cumulative_weights = np.cumsum(w_post)
+    cumulative_weights[-1] = 1.0   # Correction des erreurs numériques
+
+    for t in range(Q.shape[0]):
+        values = Q[t, :]    
+        indices = np.searchsorted(cumulative_weights,quantiles,side="left")
+        indices = np.clip(indices, 0, len(values) - 1)
+        Q_post[t, :] = values[indices]
+    
+    return Q_post
+
+    j'ai du mal à comprendre la boucle a la fin
+
+    --
+    def get_trend_mm_yr(years, ssh_meters_series, start_year=1993, lags=4):
+
+    # Filtrage des NaN et sélection de la période
+    mask = (~np.isnan(ssh_meters_series)) & (years >= start_year)
+
+    x = years[mask]
+    y = ssh_meters_series[mask]
+
+    # Régression linéaire
+    res = stats.linregress(x, y)
+
+    # Calcul de la tendance
+    slope_mm = res.slope * 1000
+    stderr_mm = res.stderr * 1000
+    p_value = res.pvalue
+
+    # Calcul des valeurs prédites
+    y_pred = res.intercept + res.slope * x
+
+    # Calcul des résidus
+    residuals = y - y_pred
+
+    # Autocorrélation des résidus
+    max_lags = min(lags, len(residuals) // 2 - 1)
+
+    if max_lags >= 1:
+        plot_acf(residuals, lags=max_lags, alpha=0.05)
+        plt.title("Autocorrelation des résidus")
+        plt.xlabel("Lag")
+        plt.ylabel("Autocorrelation")
+        plt.show()
+
+    lb = acorr_ljungbox(residuals,lags=[1, 2, 3, 4],return_df=True)
+    print(lb)
+
+    # Test de normalité de Shapiro-Wilk
+    shapiro_stat, shapiro_p = stats.shapiro(residuals)
+
+    print("\nTest de normalité de Shapiro-Wilk :")
+    print(f"Statistique : {shapiro_stat:.4f}")
+    print(f"p-value : {shapiro_p:.5f}")
+
+    if shapiro_p > 0.05:
+        print("Les résidus sont compatibles avec une distribution normale.")
+    else:
+        print("Les résidus s'écartent significativement d'une distribution normale.")
+
+    # Q-Q plot
+    plt.figure(figsize=(6, 5))
+    stats.probplot(residuals, dist="norm", plot=plt)
+    plt.title("Q-Q plot des résidus")
+    plt.show()
+    
+    return slope_mm, stderr_mm, p_value
+
+
+trend_le_havre, incertitude_trend_le_havre, p_value_trend_le_havre = get_trend_mm_yr(years, soda_le_havre_year_mean.values)
+print(f"Tendance Le Havre: {trend_le_havre:.2f} ± {incertitude_trend_le_havre:.2f} mm/an, p-value = {p_value_trend_le_havre:.5f}")
+J'obtiens :
+
+  lb_stat  lb_pvalue
+1  0.609949   0.434807
+2  2.416909   0.298659
+3  3.754333   0.289243
+4  3.754351   0.440270
+
+Test de normalité de Shapiro-Wilk :
+Statistique : 0.9457
+p-value : 0.16878
+Les résidus sont compatibles avec une distribution normale.
+Tendance Le Havre: -0.49 ± 0.34 mm/an, p-value = 0.16461
+
+Est ce que c'est plausible de modéliser ma tendance comme suivant une loi normale N(-0.49, 0.34²) (en mm/an) ?
+--
+Mon cours me dit que dans une reg linéaire :
+Y = X \theta + eps 
+Avec les erreurs :
+- centrée E[eps_i]=0
+- variance constante Var(eps_i) = sigma²
+- independantes
+- suivent une loi normale N(0, sigma²)
+Alors l'estimateur \theta^ définit par (tXX)^{-1}XY suit une loi normale N(\theta, sigma²(tXX)^-1)
+
+Qu'en penses tu ? Je pense que c'est cela que je dois justifier pour dire que mon \beta peut etre modéliser par une loi normale

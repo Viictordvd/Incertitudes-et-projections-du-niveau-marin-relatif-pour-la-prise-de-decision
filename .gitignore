@@ -1,0 +1,12 @@
+# Environnements virtuels
+.venv/
+venv/
+env/
+
+# Cache Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Fichiers d'environnement (mots de passe, clés API)
+.env

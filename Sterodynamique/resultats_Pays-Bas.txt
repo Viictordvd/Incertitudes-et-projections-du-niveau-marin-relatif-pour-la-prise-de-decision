@@ -1,0 +1,207 @@
+=================================================================
+                    RÉGRESSION OLS
+=================================================================
+
+Nombre d'observations : 40
+
+Ordonnée à l'origine beta0 : -0.0000
+Pente beta1                : 0.1350 mm/an
+Erreur standard             : 0.2234 mm/an
+IC à 95 %                   : [-0.3173 ; 0.5873] mm/an
+P-value de beta1            : 0.54930
+Coefficient R²              : 0.0095
+Écart-type des résidus      : 16.3115 mm
+
+=================================================================
+              DIAGNOSTIC : CENTRAGE DES ERREURS
+=================================================================
+
+Objectif : Vérifier que les erreurs sont centrées.
+
+Hypothèse théorique :
+E[epsilon_i] = 0
+
+Résultat :
+Moyenne empirique des résidus : 0.0000000000
+
+Interprétation :
+Dans une régression OLS avec constante, la moyenne des résidus est théoriquement nulle.
+Ce résultat est une propriété de l'estimation OLS et non un test statistique indépendant.
+
+=================================================================
+             DIAGNOSTIC : INDÉPENDANCE DES ERREURS
+=================================================================
+Résultats du test de Ljung-Box :
+
+=================================================================
+TEST : LJUNG-BOX (LAG 1)
+=================================================================
+
+Objectif : Détecter une autocorrélation des résidus jusqu'au retard 1.
+
+Hypothèses :
+H0 : Absence d'autocorrélation jusqu'au retard 1.
+H1 : Présence d'autocorrélation jusqu'au retard 1.
+
+Résultats :
+Statistique du test : 0.1128
+P-value             : 0.73697
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+TEST : LJUNG-BOX (LAG 2)
+=================================================================
+
+Objectif : Détecter une autocorrélation des résidus jusqu'au retard 2.
+
+Hypothèses :
+H0 : Absence d'autocorrélation jusqu'au retard 2.
+H1 : Présence d'autocorrélation jusqu'au retard 2.
+
+Résultats :
+Statistique du test : 0.1154
+P-value             : 0.94393
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+TEST : LJUNG-BOX (LAG 3)
+=================================================================
+
+Objectif : Détecter une autocorrélation des résidus jusqu'au retard 3.
+
+Hypothèses :
+H0 : Absence d'autocorrélation jusqu'au retard 3.
+H1 : Présence d'autocorrélation jusqu'au retard 3.
+
+Résultats :
+Statistique du test : 7.2170
+P-value             : 0.06529
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+TEST : LJUNG-BOX (LAG 4)
+=================================================================
+
+Objectif : Détecter une autocorrélation des résidus jusqu'au retard 4.
+
+Hypothèses :
+H0 : Absence d'autocorrélation jusqu'au retard 4.
+H1 : Présence d'autocorrélation jusqu'au retard 4.
+
+Résultats :
+Statistique du test : 7.2186
+P-value             : 0.12478
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+TEST : BREUSCH-PAGAN
+=================================================================
+
+Objectif : Vérifier si la variance des erreurs est constante.
+
+Hypothèses :
+H0 : Var(epsilon_i) = sigma² : les erreurs sont homoscédastiques.
+H1 : La variance des erreurs n'est pas constante.
+
+Résultats :
+Statistique du test : 2.0869
+P-value             : 0.14857
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+TEST : SHAPIRO-WILK
+=================================================================
+
+Objectif : Vérifier si les résidus sont compatibles avec une loi normale.
+
+Hypothèses :
+H0 : Les erreurs suivent une loi normale.
+H1 : Les erreurs ne suivent pas une loi normale.
+
+Résultats :
+Statistique du test : 0.9606
+P-value             : 0.17593
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+
+=================================================================
+                 RÉGRESSION BAYÉSIENNE
+=================================================================
+
+Statistiques a posteriori :
+
+Pente beta1       : 0.1343 mm/an
+Écart-type        : 0.1990 mm/an
+IC de crédibilité 95 % : [-0.2521 ; 0.5269] mm/an
+P(beta1 > 0)      : 75.175%
+
+Résumé des distributions a posteriori :
+        mean     sd eti89_lb eti89_ub ess_bulk ess_tail r_hat mcse_mean mcse_sd
+beta0  -0.02    2.2     -3.5      3.5    10652     6030  1.00     0.021   0.025
+beta1  0.134  0.199    -0.18     0.45     9801     5503  1.00     0.002  0.0023
+sigma  14.24   1.34       12       17    11204     6041  1.00     0.013   0.016
+
+=================================================================
+TEST : SHAPIRO-WILK
+=================================================================
+
+Objectif : Examiner la normalité de la distribution a posteriori de beta1.
+
+Hypothèses :
+H0 : La distribution de beta1 est normale.
+H1 : La distribution de beta1 n'est pas normale.
+
+Résultats :
+Statistique du test : 0.9998
+P-value             : 0.47632
+Seuil de significativité : 0.05
+
+Conclusion :
+DÉCISION : NON-REJET DE H0
+La p-value est supérieure au seuil de significativité.
+Les données ne fournissent pas suffisamment d'éléments
+pour rejeter H0.
+=================================================================
+/home/victor/Documents/Sterodynamique/.venv/lib/python3.12/site-packages/scipy/stats/_axis_nan_policy.py:601: UserWarning: scipy.stats.shapiro: For N > 5000, computed p-value may not be accurate. Current N is 8000.
+  res = hypotest_fun_out(*samples, **kwds)

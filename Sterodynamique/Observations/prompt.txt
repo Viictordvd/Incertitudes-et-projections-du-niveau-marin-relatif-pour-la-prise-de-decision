@@ -1,0 +1,282 @@
+Voici mon code pour l'instant :
+
+soda = xr.open_mfdataset(r"/media/sf_data/SODA3/*.nc")[['ssh']]
+era5 = xr.open_dataset(r"/media/sf_data/ERA5/data_stream-moda_stepType-avgua.nc")
+
+#soda = soda.sel(time=soda.time.dt.year >= 1993)
+
+era5 = era5.rename({"valid_time": "time", "latitude": "yt_ocean", "longitude": "xt_ocean"})
+era5 = era5.sortby("yt_ocean") # Réorienter les latitudes d'ERA5 pour qu'elles aillent dans le même sens que SODA (Sud -> Nord)
+era5_interp = era5.interp_like(soda[["yt_ocean", "xt_ocean"]], method="linear") # Interpolation spatiale d'ERA5 sur la grille 0.5° de SODA
+era5_interp["time"] = soda["time"] # Forcer l'alignement temporel exact : SODA est daté au milieu du mois (ex: 1980-01-16) et ERA5 au 1er du mois (ex: 1980-01-01)
+
+# Nettoyage des dimensions secondaires inutiles héritées du GRIB d'ERA5
+if "expver" in era5_interp.coords:
+    era5_interp = era5_interp.drop_vars("expver")
+if "number" in era5_interp.coords:
+    era5_interp = era5_interp.drop_vars("number")
+
+weights = np.cos(np.deg2rad(soda.yt_ocean))
+soda_weighted = soda.weighted(weights)
+
+# Donnes mensuelles
+soda_global_month = soda_weighted.mean(['xt_ocean', 'yt_ocean'])
+soda_global_month_cm = soda_global_month.ssh * 100
+
+era5_u10_month = era5_interp["u10"]
+era5_v10_month = era5_interp["v10"]
+
+# Données annuelles
+soda_global_year = soda_global_month.ssh.groupby(soda.time.dt.year).mean('time')
+soda_global_year_cm = soda_global_year * 100
+
+soda_ssh_year = soda.ssh.groupby(soda.time.dt.year).mean('time')
+
+era5_u10_year = era5_u10_month.groupby(soda.time.dt.year).mean('time')
+era5_v10_year = era5_v10_month.groupby(soda.time.dt.year).mean('time')
+
+# SSH annuelle corrigée de la moyenne globale : SSH*
+ssh_star = soda_ssh_year  - soda_global_year
+
+# variables du temps
+months = soda.time
+years = soda_global_year.year
+
+# coordonnées
+lons = soda['xt_ocean'].values
+lats = soda['yt_ocean'].values
+
+residual,beta_0,beta_1,beta_2,r2,p_val_u,p_val_v= xr.apply_ufunc(
+    regression_multilineaire,
+    ssh_star,
+    era5_u10_year,
+    era5_v10_year,
+    input_core_dims=[['year'], ['year'], ['year']],
+    output_core_dims=[['year'],[],[],[],[],[],[],],
+    vectorize=True,
+    dask='parallelized',
+    output_dtypes=[float,float,float,float,float,float,float],
+    dask_gufunc_kwargs={'allow_rechunk': True}
+)
+
+# Remise en ordre des dimensions
+residual = residual.transpose('year', 'yt_ocean', 'xt_ocean')
+
+# Dataset contenant les résultats
+soda_regression = xr.Dataset(
+    {
+        "residual": residual,  # L'ODSL nettoyée du vent
+        "beta_0": beta_0,  # L'intercept
+        "beta_1": beta_1,  # Sensibilité au vent zonal (u)
+        "beta_2": beta_2,  # Sensibilité au vent méridional (v)
+        "r2": r2,  # Part de variance expliquée (0 à 1)
+        "p_val_u": p_val_u,  # Significativité statistique pour le vent u
+        "p_val_v": p_val_v,  # Significativité statistique pour le vent v
+    }
+)
+
+soda_residual_year = soda_regression.residual
+soda_residual_year_cm = soda_residual_year * 100
+
+### Extraction des données ###
+def extract_data(pixels):
+    lats_list = [p[0] for p in pixels]
+    lons_list = [p[1] for p in pixels]
+
+    # Création des indexeurs avec une dimension commune
+    lat_indexer = xr.DataArray(lats_list, dims="pixel")
+    lon_indexer = xr.DataArray(lons_list, dims="pixel")
+
+    # Extraction des pixels
+    soda_year = soda_residual_year.sel(yt_ocean=lat_indexer,xt_ocean=lon_indexer,method='nearest')
+    #soda_netherlands_year_cm = soda_netherlands_year * 100
+
+    # Calcul de la trajectoire moyenne de la zone
+    soda_year_mean = soda_year.mean(dim='pixel')
+    #soda_netherlands_year_cm_mean = soda_netherlands_year_cm.mean(dim='pixel')
+
+    # Extraction des p-valeurs pour les mêmes pixels
+    p_val_u = soda_regression.p_val_u.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+    p_val_v = soda_regression.p_val_v.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+
+    # Extraction des beta pour les mêmes pixels
+    beta_0 = soda_regression.beta_0.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+    beta_1_u = soda_regression.beta_1.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+    beta_2_v = soda_regression.beta_2.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+    r2 = soda_regression.r2.sel(yt_ocean=lat_indexer, xt_ocean=lon_indexer, method="nearest")
+
+    return soda_year, soda_year_mean, p_val_u, p_val_v, beta_0, beta_1_u, beta_2_v, r2
+
+pixels_near_netherlands = [[52, 3],[52.5, 3],[53, 3],[53.5, 3],[54, 3], # pixels proches des pays-bas
+                           [52, 3.5],[52.5, 3.5],[53, 3.5],[53.5, 3.5],[54, 3.5],
+                           [52, 4],[52.5, 4],[53, 4],[53.5, 4],[54, 4],
+                           [53, 4.5],[53.5, 4.5],[54, 4.5],[54.5, 4.5],
+                           [53.5, 5],[54, 5],[54.5, 5],
+                           [53.5, 5.5],[54, 5.5],[54.5, 5.5],[55, 5.5],
+                           [53.5, 6],[54, 6],[54.5, 6],[55, 6],
+                           [54, 6.5],[54.5, 6.5],[55, 6.5],
+                           [54, 7],[54.5, 7],[55, 7],]
+
+soda_netherlands_year, soda_netherlands_year_mean, p_val_u_netherlands, p_val_v_netherlands, beta_0_netherlands, beta_1_u_netherlands, beta_2_v_netherlands, r2_netherlands = extract_data(pixels_near_netherlands)
+
+Voici ce que je veux faire :
+
+Notre objectif est de quantifier au mieux la tendance temporelle du signal SSH (_Sea Surface Height_). Pour cela, nous utilisons une régression linéaire de la forme :
+$$SSH(t)=\beta_0+\beta_1t+ϵ(t)$$
+où :
+- $\beta_0$ représente l'ordonnée à l'origine ;
+- $\beta_1$ représente la pente de la droite de régression, et donc la tendance temporelle du signal ;
+- $\epsilon(t)$ représente le terme d'erreur associé à chaque observation.
+
+Notre principal objectif est d'estimer $\beta_1$ et, si possible, d'obtenir sa distribution de probabilité afin de quantifier l'incertitude associée à cette estimation.
+
+## 1. Estimateur des moindres carrés ordinaires (OLS)
+
+Une première approche consiste à utiliser les estimateurs classiques des moindres carrés ordinaires (_Ordinary Least Squares_, OLS).
+
+En écrivant le modèle sous forme matricielle : $Y = X\theta + \epsilon$ avec $\theta = \begin{pmatrix} \beta_0 \\ \beta_1 \end{pmatrix}$ et $X = \begin{pmatrix} 1 & t_1 \\ 1 & t_2 \\ \vdots & \vdots \\ 1 & t_n \end{pmatrix}$
+
+l'estimateur des paramètres est donné par : $\hat{\theta} = (X^TX)^{-1}X^TY$
+On obtient ainsi les estimations $\hat{\beta}_0$ et $\hat{\beta}_1$.
+
+Pour estimer la variance des erreurs, on utilise l'estimateur : $\hat{\sigma}^2 = \frac{SSE(\hat{\theta})}{n-k}$
+où : $SSE(\hat{\theta}) = \sum_{i=1}^{n} (SSH_i-\hat{\beta}_0-\hat{\beta}_1t_i)^2$
+avec $n$ le nombre d'observations et $k=2$ le nombre de paramètres estimés.
+
+Cette approche repose sur plusieurs hypothèses concernant les erreurs du modèle :
+
+- Les erreurs sont centrées : $E[\epsilon_i]=0$.
+- Les erreurs sont indépendantes.
+- Les erreurs sont de variance constante (homoscédasticité).
+- Les erreurs suivent une loi normale : $\epsilon_i \sim \mathcal{N}(0,\sigma^2)$, notamment pour obtenir des intervalles de confiance exacts en échantillon fini.
+
+Sous ces hypothèses, on peut construire un intervalle de confiance pour chacun des paramètres, notamment pour $\beta_1$ :
+$IC_{1-\alpha}(\beta_1) = \left[ \hat{\beta}_1 - t_{n-k,1-\alpha/2} \hat{\sigma} \sqrt{[(X^TX)^{-1}]_{22}}, \; \hat{\beta}_1 + t_{n-k,1-\alpha/2} \hat{\sigma} \sqrt{[(X^TX)^{-1}]_{22}} \right]$
+où $t_{n-k,1-\alpha/2}$ désigne le quantile de la loi de Student à $n-k$ degrés de liberté.
+
+Cet intervalle permet d'encadrer les valeurs plausibles du paramètre $\beta_1$ au niveau de confiance choisi.
+
+Il est cependant important de noter que l'approche fréquentiste ne fournit pas directement une distribution de probabilité de $\beta_1$. Elle fournit une estimation ponctuelle et un intervalle de confiance.
+## 2. Approche bayésienne
+
+Une seconde approche consiste à adopter un cadre bayésien afin d'obtenir directement une distribution de probabilité des paramètres du modèle, et notamment de la pente $\beta_1$.
+
+### 2.1. Définition du modèle
+
+On suppose que les observations SSH suivent une loi normale autour de la droite de régression : $SSH_i \sim \mathcal{N}(\mu_i,\sigma^2)$
+avec : $\mu_i = \beta_0 + \beta_1t_i$
+Le modèle s'écrit donc : $SSH_i \mid \beta_0,\beta_1,\sigma^2 \sim \mathcal{N}(\beta_0+\beta_1t_i,\sigma^2)$
+
+On cherche à déterminer la distribution a posteriori des paramètres : $p(\theta,\sigma^2 \mid SSH)$
+avec $\theta = \begin{pmatrix} \beta_0 \\ \beta_1 \end{pmatrix}$
+
+D'après le théorème de Bayes : $p(\theta,\sigma^2 \mid SSH) \propto p(SSH\mid\theta,\sigma^2) \cdot p(\theta,\sigma^2)$.
+La distribution a posteriori de la vraisemblance des observations et des distributions a priori des paramètres.
+### 2.2. Définition des distributions a priori (priors)
+
+Les distributions a priori permettent d'introduire les connaissances disponibles avant l'observation des données. En l'absence d'information préalable précise sur les paramètres, on peut choisir des distributions suffisamment larges pour ne pas imposer de contrainte trop forte aux estimations.
+
+Par exemple : 
+- $\beta_0 \sim \mathcal{N}(0,\tau_{\beta_0}^2)$
+- $\beta_1 \sim \mathcal{N}(0,\tau_{\beta_1}^2)$
+où $\tau_{\beta_0}^2$ et $\tau_{\beta_1}^2$ représentent les variances a priori. Une variance suffisamment grande autorise une large gamme de tendances positives et négatives.
+
+Il est également nécessaire de définir un prior pour la variance des erreurs $\sigma^2$. On peut par exemple utiliser une loi exponentielle pour s'assurer d'avoir des valeurs positives : $\sigma \sim \mathcal{E}(\lambda)$.
+
+Les hyperparamètres des distributions a priori doivent être choisis de manière à ne pas influencer artificiellement les résultats. Il est donc pertinent de réaliser une analyse de sensibilité en faisant varier ces choix.
+
+### 2.3. Définition de la vraisemblance (likelihood)
+
+La vraisemblance traduit la probabilité d'observer les données effectivement mesurées, conditionnellement aux paramètres du modèle.
+
+Sous l'hypothèse d'indépendance des observations et de normalité des erreurs :
+$SSH_i \mid \beta_0,\beta_1,\sigma^2 \sim \mathcal{N}(\beta_0+\beta_1t_i,\sigma^2)$
+
+La vraisemblance de l'ensemble des observations s'écrit alors comme le produit des densités de probabilité individuelles :
+$$p(SSH\mid\beta_0,\beta_1,\sigma^2) = \prod_{i=1}^{n} \frac{1}{\sqrt{2\pi\sigma^2}} \exp\left( -\frac{ (SSH_i-\beta_0-\beta_1t_i)^2 }{ 2\sigma^2 } \right)$$
+
+En regroupant les termes, on obtient :
+$$p(SSH\mid\beta_0,\beta_1,\sigma^2) = \frac{1}{(2\pi\sigma^2)^{n/2}} \exp\left( -\frac{1}{2\sigma^2} \sum_{i=1}^{n} (SSH_i-\beta_0-\beta_1t_i)^2 \right)$$
+Cette expression représente la vraisemblance du modèle : plus les paramètres permettent de reproduire fidèlement les observations, plus la vraisemblance est élevée.
+
+### 2.4. Distribution a posteriori
+
+En combinant les distributions a priori et la vraisemblance avec le théorème de Bayes, on obtient :
+$$\boxed{ p(\beta_0,\beta_1,\sigma^2\mid SSH) \propto p(SSH\mid\beta_0,\beta_1,\sigma^2) \cdot p(\beta_0,\beta_1,\sigma^2) }$$
+
+Cette distribution constitue le résultat central de l'approche bayésienne.
+
+On peut alors caractériser la tendance par :
+- La moyenne ou la médiane de la distribution a posteriori de $\beta_1$.
+- Un intervalle de crédibilité, par exemple à 95 %.
+- La probabilité que la tendance soit positive ou négative : $P(\beta_1>0\mid SSH)$
+
+Cette dernière quantité est particulièrement intéressante puisqu'elle permet de quantifier directement la probabilité que le signal présente une tendance à la hausse.
+
+j'ai déja commencé à coder avec pymc la partie bayesienne : 
+
+def Bayesian_analysis(ssh, years):
+    # Centrage des années
+    years_mean = years.mean()
+    t = years - years_mean
+    
+    with pm.Model() as model:
+
+        # Priors
+        beta0 = pm.Normal("beta0", mu=0, sigma=10)
+
+        beta1 = pm.Normal("beta1", mu=0, sigma=5)
+
+        sigma = pm.HalfNormal("sigma", sigma=50)
+
+        # Modèle linéaire
+        mu = beta0 + beta1 * t
+
+        # Vraisemblance
+        likelihood = pm.Normal("SSH_obs",mu=mu,sigma=sigma,observed=ssh)
+
+        # Échantillonnage de la distribution a posteriori
+        trace = pm.sample(draws=2000,tune=1000,chains=4,return_inferencedata=True)
+
+    # Résumé des distributions a posteriori
+    az.summary(trace, var_names=["beta0", "beta1", "sigma"])
+
+    beta1_samples = trace.posterior["beta1"].values.flatten()
+
+    # Moyenne a posteriori
+    beta1_mean = beta1_samples.mean()
+
+    # Écart-type a posteriori
+    beta1_std = beta1_samples.std()
+
+    # Intervalle de crédibilité à 95 %
+    ci_lower, ci_upper = np.quantile(
+        beta1_samples,
+        [0.025, 0.975]
+    )
+
+    # Probabilité que la tendance soit positive
+    prob_positive = np.mean(beta1_samples > 0)
+
+    print(f"Pente moyenne : {beta1_mean:.3f} mm/an")
+    print(f"Écart-type : {beta1_std:.3f} mm/an")
+    print(f"IC crédibilité 95 % : [{ci_lower:.3f}, {ci_upper:.3f}] mm/an")
+    print(f"P(beta1 > 0) : {prob_positive:.3%}")
+    plt.figure(figsize=(9, 5))
+
+    plt.hist(beta1_samples,bins=50,density=True,alpha=0.7,color="steelblue")
+    plt.axvline(beta1_mean,color="red",linestyle="--",label=f"Moyenne : {beta1_mean:.2f} mm/an")
+
+    plt.axvline(0, color="black", linestyle="-", label="Pente nulle")
+
+    plt.axvline(ci_lower,color="orange",linestyle=":",label="Intervalle de crédibilité 95 %")
+    plt.axvline(ci_upper, color="orange", linestyle=":")
+
+    plt.xlabel(r"$\beta_1$ (mm/an)")
+    plt.ylabel("Densité de probabilité")
+    plt.title("Distribution a posteriori de la tendance SSH")
+    plt.legend()
+    plt.grid(alpha=0.2)
+    plt.show()
+
+J'ai besoin que tu me donnes du code pour faire la partie plus classique (OLS). 
