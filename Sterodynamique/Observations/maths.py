@@ -228,7 +228,7 @@ def Bayesian_analysis(ssh, years):
 
     plt.xlabel(r"$\beta_1$ (mm/an)")
     plt.ylabel("Densité de probabilité")
-    plt.title("Distribution a posteriori de la tendance SSH")
+    plt.title("Distribution a posteriori de la tendance")
 
     plt.legend()
     plt.grid(alpha=0.2)

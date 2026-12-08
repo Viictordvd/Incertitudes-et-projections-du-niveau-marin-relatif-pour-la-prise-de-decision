@@ -264,7 +264,7 @@ def plot_ssh_pixels_and_mean(soda_year,ssh, years, titre = "Évolution de la SSH
     # Habillage du graphique
     plt.title(titre, fontsize=13, fontweight='bold')
     plt.xlabel("Temps [yr]", fontsize=14)
-    plt.ylabel("SSH corrigée [mm]", fontsize=14)
+    plt.ylabel("ODSL [mm]", fontsize=14)
     plt.grid(True, linestyle='--', alpha=0.6)
     plt.legend(loc='best')
 
