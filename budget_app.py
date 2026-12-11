@@ -12,7 +12,7 @@ st.title("Reconstruction du budget du niveau marin")
 # --- DICTIONNAIRES DE MAPPING ---
 REG_DICT = {'Pays-Bas (Marégraphes ZSM)':[20, 22, 23, 24, 25, 32],
             'Dunkerque' : [468],
-            'Le_Havre': [453],
+            'Le Havre': [453],
             'Toulon' : [980],
             'Brest': [1],
             'Pays-Bas (Altimétrie)': np.array([[2.5, 53], [3.3, 51.5], [4.25, 52.25], [4.75, 53.3], 

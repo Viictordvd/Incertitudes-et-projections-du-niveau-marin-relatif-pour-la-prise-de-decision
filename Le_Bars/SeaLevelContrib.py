@@ -331,7 +331,7 @@ def altimetry_obs(location, box):
     lon-box: lon+box
     with box in degrees.''' 
 
-    VERSION = 2021  # ATTENTION IL Y A DEUX VERSIONS DISPONIBLES (2021 ou 2024)
+    VERSION = 2024  # ATTENTION IL Y A DEUX VERSIONS DISPONIBLES (2021 ou 2024)
     if VERSION == 2024:
         duacs_dir = '/media/sf_data/Copernicus/DUACS/version2024'
         file_name = f'{duacs_dir}/dt_global_allsat_msla_h_y*.nc'
