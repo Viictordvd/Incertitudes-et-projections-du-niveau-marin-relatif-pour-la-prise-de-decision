@@ -1101,6 +1101,53 @@ def contrib_frederikse2020(coord, var, output_type='rsl', extrap=False):
     
     return df
 
+def contrib_imbie3_2026(coord, var, output_type='rsl'):
+    '''
+    Read monthly values from IMBIE3 2026 (Otosaka et al., 2026) and return annual means (cm).
+    Period in file: 1979-01-01 to 2023-12-01 (45 complete years).
+    
+    Inputs: 
+        coord: [latitude, longitude]
+        var: 'AIS' / 'ant' ou 'GrIS' / 'gre'
+        output_type: 'rsl', 'rad' (vlm), 'abs' (gsl)
+    Outputs:
+        DataFrame (index = annual int 1979..2023/2026, column = 'Antarctica' or 'Greenland', values in cm)
+    '''
+    data_dir = "/media/sf_data/Ice Sheets/IMBIE3/regional"
+    
+    if var in ["AIS", "ant"]:
+        ds = xr.open_dataset(f'{data_dir}/imbie3_antarctica_regional_rsl_vlm_gsl_1979_2023.nc')
+        prefix, col_name = "antarctica", "Antarctica"
+    elif var in ["GrIS", "gre"]:
+        ds = xr.open_dataset(f'{data_dir}/imbie3_greenland_regional_rsl_vlm_gsl_1979_2023.nc')
+        prefix, col_name = "greenland", "Greenland"
+    else:
+        raise ValueError(f"Variable inconnue : {var}")
+
+    if output_type == 'rsl':
+        var_name = f'rsl_{prefix}'
+    elif output_type in ['abs', 'gsl']:
+        var_name = f'gsl_{prefix}'
+    elif output_type in ['rad', 'vlm']:
+        var_name = f'vlm_{prefix}'
+    else:
+        raise ValueError(f"output_type inconnu : {output_type}")
+
+    # Remplissage côtier et conversion mm -> cm
+    sel_da = ds[var_name].ffill('lon', 3).bfill('lon', 3).ffill('lat', 3).bfill('lat', 3) / 10.0
+        
+    # Extraction au point le plus proche
+    loc_da = sel_da.sel(lat=coord[0], lon=coord[1], method='nearest')
+    
+    # Passage en DataFrame mensuel puis agrégation en moyenne annuelle
+    df_monthly = loc_da.squeeze().reset_coords(drop=True).to_dataframe(name=col_name)
+    df = df_monthly.groupby(df_monthly.index.year).mean()
+    df.index = df.index.astype(int)
+    df.index.name = 'time'
+    
+    return df
+
+
 def contrib_frederikse2020_glob(var, extrap=False, quant='mean'):
     '''
     Read values from Frederikse et al. 2020 budget.
@@ -1248,11 +1295,15 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
         if opt_antarctica == 'imbie18':
             ant_df = ant_imbie18(extrap=True) * ices_fp([location[i]], 'mit_unif', 
                                                                   'ant')
+        elif opt_antarctica == 'imbie3_2026':
+            ant_df = contrib_imbie3_2026(coord, 'AIS', output_type)
         elif opt_antarctica == 'rignot19':
             ant_df = ant_rignot19() * ices_fp([location[i]] , 'mit_unif', 'ant')
         elif opt_antarctica == 'fred20':
             ant_df = contrib_frederikse2020(coord, 'AIS', output_type, 
                                             extrap=True)
+            print('Antarctica contribution from Frederikse et al. 2020')
+            print(ant_df)
             # option to add GravIS data 
         elif opt_antarctica == 'Gravis':
             # 1. Use Frederikse for the years without Gravis data: 
@@ -1280,7 +1331,10 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
         ############################################
         if opt_greenland == 'mouginot19':
             green_df = green_mouginot19_glo() * ices_fp([location[i]] , 
-                                                        'mit_unif', 'green')
+                                                    'mit_unif', 'green')
+        elif opt_greenland == 'imbie3_2026':
+            green_df = contrib_imbie3_2026(coord, 'GrIS', output_type)   
+             
         elif opt_greenland == 'fred20':
             green_df = contrib_frederikse2020(coord, 'GrIS', output_type, 
                                               extrap=True)

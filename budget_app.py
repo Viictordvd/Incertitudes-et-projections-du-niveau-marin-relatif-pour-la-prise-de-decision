@@ -46,8 +46,8 @@ with col1: # Observations
 
 with col2:
     st.subheader("Composantes")
-    opt_antarctica = st.selectbox("Antarctique", ("fred20", "rignot19", "imbie18"))
-    opt_greenland = st.selectbox("Groenland", ("fred20", "mouginot19"))
+    opt_antarctica = st.selectbox("Antarctique", ("fred20", "imbie3_2026", "rignot19", "imbie18"))
+    opt_greenland = st.selectbox("Groenland", ("fred20", "imbie3_2026", "mouginot19"))
     opt_glaciers = st.selectbox("Glaciers", ("fred20", "marzeion15", "zemp19"))
     opt_tws = st.selectbox("Stockage d'eau terrestre (TWS)", ("fred20", "humphrey19"))
     st.selectbox("GIA (Fixe)", ("ICE-6G (VM5a) model (Peltier et al., 2015)",), disabled=True)
