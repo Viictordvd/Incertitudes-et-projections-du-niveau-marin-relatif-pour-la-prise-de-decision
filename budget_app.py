@@ -54,7 +54,6 @@ with col2:
 
 # Choix des sources des composantes
 with col3:
-    st.markdown("#  Composantes")
     st.subheader("Effet Stérique")
     global_steric_choice = st.selectbox("Stérique Global", ("fred20", "levitus", "None"))
     global_steric = None if global_steric_choice == "None" else global_steric_choice
@@ -147,12 +146,40 @@ if st.button("📊 Charger / Calculer et Tracer le budget", type="primary"):
                 budget.to_csv(filepath)
                 st.success(f"Sauvegardé dans `{filepath}`")
 
-        col1, col2 = st.columns(2)
+        # Extraction de la sous-période
+        df_sub = budget.loc[periode[0]:periode[1]]
+
+        col1, col2 = st.columns([1, 1]) # Donne un peu plus de place au graphique
+        
         with col1:
-            # Affichage du graphique sur la période choisie
-            fig, ax = slc.plot_budget(localisation, budget.loc[periode[0]:periode[1]])
+            fig, ax = slc.plot_budget(localisation, df_sub)
             st.pyplot(fig)
             plt.close(fig)
+
+        with col2:
+            st.subheader("Performance du budget")
+            
+            # Nettoyage des NaN éventuels sur Obs et Total pour éviter les erreurs de calcul
+            valid = df_sub[['Obs', 'Total']]#.dropna()
+            obs = valid['Obs']
+            rec = valid['Total']
+            diff = rec - obs
+            diff -= diff.mean() # centrage
+
+            # Calcul des 4 métriques clés
+            rmse = np.sqrt(np.mean(diff**2))
+            corr = obs.corr(rec)
+            ecart_max = np.max(np.abs(diff))
+            nse = 1 - (np.sum(diff**2) / np.sum((obs - np.mean(obs))**2))
+
+            # Affichage propre en grille 2x2
+            m1, m2 = st.columns(2)
+            m1.metric("RMSE", f"{rmse:.2f} cm", help="Erreur quadratique moyenne (plus c'est bas, mieux c'est)")
+            m2.metric("Ecart maximal", f"{ecart_max:+.2f} cm", help="Écart maximal absolu sur la période")
+
+            m3, m4 = st.columns(2)
+            m3.metric("Corrélation (r)", f"{corr:.2f}", help="Synchronisation des variations (-1 à 1)")
+            m4.metric("Score NSE", f"{nse:.2f}", help="• NSE = 1. Correspondance parfaite entre le modèle et le signal réel. • NSE = 0. Le modèle n'est pas plus précis que la simple moyenne des observations (seuil critique entre un bon et un mauvais modèle). • NSE < 0. La moyenne observée est un meilleur prédicteur que le modèle lui-même.")
 
     except Exception as e:
         st.error(f"Erreur : {e}")
