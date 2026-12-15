@@ -1126,7 +1126,7 @@ def contrib_frederikse2020(coord, var, output_type='rsl', extrap=False):
     return df
 
 
-def contrib_imbie3_2026(coord, var, output_type='rsl'):
+def contrib_imbie3_2026(coord, var, output_type='rsl',extrap = False):
     '''
     Read monthly values from IMBIE3 2026 (Otosaka et al., 2026) and return annual means (cm).
     Period in file: 1979-01-01 to 2023-12-01 (45 complete years).
@@ -1141,7 +1141,7 @@ def contrib_imbie3_2026(coord, var, output_type='rsl'):
     data_dir = "/media/sf_data/Ice Sheets/IMBIE3/regional"
     
     if var in ["AIS", "ant"]:
-        ds = xr.open_dataset(f'{data_dir}/imbie3_antarctica_regional_rsl_vlm_gsl_1979_2023.nc')
+        ds = xr.open_dataset(f'{data_dir}/imbie3_antarctica_total_regional_rsl_vlm_gsl_1979_2023.nc')
         prefix, col_name = "antarctica", "Antarctica"
     elif var in ["GrIS", "gre"]:
         ds = xr.open_dataset(f'{data_dir}/imbie3_greenland_regional_rsl_vlm_gsl_1979_2023.nc')
@@ -1157,20 +1157,53 @@ def contrib_imbie3_2026(coord, var, output_type='rsl'):
         var_name = f'vlm_{prefix}'
     else:
         raise ValueError(f"output_type inconnu : {output_type}")
+    err_name = f'{var_name}_err'
 
-    # Remplissage côtier et conversion mm -> cm
-    sel_da = ds[var_name].ffill('lon', 3).bfill('lon', 3).ffill('lat', 3).bfill('lat', 3) / 10.0
         
     # Extraction au point le plus proche
-    loc_da = sel_da.sel(lat=coord[0], lon=coord[1], method='nearest')
-    
-    # Passage en DataFrame mensuel puis agrégation en moyenne annuelle
-    df_monthly = loc_da.squeeze().reset_coords(drop=True).to_dataframe(name=col_name)
-    df = df_monthly.groupby(df_monthly.index.year).mean()
+    sub_ds = (
+        ds[[var_name, err_name]]
+        .ffill('lon', 3).bfill('lon', 3)
+        .ffill('lat', 3).bfill('lat', 3)
+        .sel(lat=coord[0], lon=coord[1], method='nearest')
+        / 10.0
+    )
+
+    # Passage en DataFrame mensuel
+    df_monthly = (
+        sub_ds.squeeze()
+        .reset_coords(drop=True)
+        .to_dataframe()
+        .rename(columns={var_name: col_name, err_name: f"{col_name}_err"})
+    )
+
+    # Agrégation annuelle :
+    # - Moyenne simple pour le signal
+    # - Propagation quadratique pour l'incertitude (sqrt(sum(err^2)) / N)
+    df_val = df_monthly[col_name].groupby(df_monthly.index.year).mean()
+    df_err = df_monthly[f"{col_name}_err"].groupby(df_monthly.index.year).apply(lambda x: np.sqrt(np.sum(x**2)) / len(x))
+    # Alternative conservatrice (si erreurs mensuelles 100% corrélées) :
+    # df_err = df_monthly[f"{col_name}_err"].groupby(df_monthly.index.year).mean()
+
+    df = pd.DataFrame({col_name: df_val,f"{col_name}_err": df_err})
     df.index = df.index.astype(int)
     df.index.name = 'time'
-    
+
+    if extrap:
+        nby = 10
+        target_year = 2026
+        
+        # Régression linéaire sur les 10 dernières années (ex: 2014-2023)
+        trend = np.polyfit(df.index[-nby:], df[col_name].iloc[-nby:], 1)
+        last_err = df[f"{col_name}_err"].iloc[-1]
+        
+        # Ajout des années manquantes jusqu'à target_year (2024 et 2025)
+        for year in range(int(df.index.max()) + 1, target_year + 1):
+            df.loc[year] = [trend[1] + trend[0] * year, last_err]
+
+    ds.close()
     return df
+
 
 
 def contrib_frederikse2020_glob(var, extrap=False, quant='mean'):
@@ -1310,7 +1343,7 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
                                          del_green=True)
         elif opt_glaciers == 'fred20':
             glac_ts_df = contrib_frederikse2020(coord, 'glac', output_type, 
-                                                extrap=True)
+                                                extrap=True).drop(columns=["Glaciers_err"])
         else:
             print('ERROR: option for opt_glaciers undefined')
 
@@ -1321,14 +1354,12 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
             ant_df = ant_imbie18(extrap=True) * ices_fp([location[i]], 'mit_unif', 
                                                                   'ant')
         elif opt_antarctica == 'imbie3_2026':
-            ant_df = contrib_imbie3_2026(coord, 'AIS', output_type)
+            ant_df = contrib_imbie3_2026(coord, 'AIS', output_type).drop(columns=["Antarctica_err"])
         elif opt_antarctica == 'rignot19':
             ant_df = ant_rignot19() * ices_fp([location[i]] , 'mit_unif', 'ant')
         elif opt_antarctica == 'fred20':
             ant_df = contrib_frederikse2020(coord, 'AIS', output_type, 
-                                            extrap=True)
-            print('Antarctica contribution from Frederikse et al. 2020')
-            print(ant_df)
+                                            extrap=True).drop(columns=["Antarctica_err"])
             # option to add GravIS data 
         elif opt_antarctica == 'Gravis':
             # 1. Use Frederikse for the years without Gravis data: 
@@ -1358,11 +1389,11 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
             green_df = green_mouginot19_glo() * ices_fp([location[i]] , 
                                                     'mit_unif', 'green')
         elif opt_greenland == 'imbie3_2026':
-            green_df = contrib_imbie3_2026(coord, 'GrIS', output_type)   
+            green_df = contrib_imbie3_2026(coord, 'GrIS', output_type).drop(columns=["Greenland_err"])
              
         elif opt_greenland == 'fred20':
             green_df = contrib_frederikse2020(coord, 'GrIS', output_type, 
-                                              extrap=True)
+                                              extrap=True).drop(columns=["Greenland_err"])
         elif opt_greenland == 'Gravis':
             # Combine Frederikse data and Gravis: Frederikse for the years without GravIS
             fredgre_df = contrib_frederikse2020(coord, 'GrIS', output_type, extrap=True)
@@ -1391,7 +1422,7 @@ def local_budget(location, opt_sl, opt_steric, opt_glaciers, opt_antarctica,
             tws_df = tws_glo_humphrey19(extrap=True)
         elif opt_tws == 'fred20':
             tws_df = contrib_frederikse2020(coord, 'tws', output_type, 
-                                            extrap=True)
+                                            extrap=True).drop(columns=["TWS_err"])
 
         ### unification du dataset ###
         sealevel_df = steric_df.copy()
