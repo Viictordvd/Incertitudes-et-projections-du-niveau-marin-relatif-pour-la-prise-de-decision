@@ -1051,55 +1051,80 @@ def nodal_tides_potential(lat, time_years):
     
     return nodcyc_df
 
+import numpy as np
+import pandas as pd
+import xarray as xr
+
 def contrib_frederikse2020(coord, var, output_type='rsl', extrap=False):
     '''
-    Read values from Frederikse et al. 2020 budget.
+    Read values and standard errors from Frederikse et al. 2020 budget.
     Data from 1900 to 2018.
     
     Inputs: 
-    coord: [latitude, longitude]
-    variable: tws, AIS, glac, GrIS, steric
-    output_type: rsl, rad, abs
-    These represent the type of fingerprint to use. Influence of mass loss on
-    relative sea level (rsl), radial velocities (rad) or absolute sea level
-    which is the the sum rsl+rad.
-    extrap: Possibility to extrapolate a few years.
+        coord: [latitude, longitude]
+        var: 'tws', 'AIS', 'glac', 'GrIS', 'steric'
+        output_type: 'rsl', 'rad', 'abs' (rsl + rad)
+        extrap: Possibility to extrapolate a few years (2019-2026).
     
     Outputs:
-    Dataframe giving the average contribution at the tide gauges
+        DataFrame (index = year, columns = [Region, Region_err], values in cm)
     '''    
-    
     data_dir = f'{PATH_SLBudgets_data}Frederikse2020/'
     ds = xr.open_dataset(f'{data_dir}{var}.nc')
     
-    # Fill coastal points to avoid selecting NaN
-    if output_type=='abs':
-        sel_da = (ds[f'{var}_rsl_mean'].ffill('lon', 3).bfill('lon', 3)+
-                  ds[f'{var}_rad_mean'].ffill('lon', 3).bfill('lon', 3))
-    else:
-        sel_da = ds[f'{var}_{output_type}_mean'].ffill('lon', 3).bfill('lon', 3)
+    # Remplissage côtier (ffill/bfill sur lon) et sélection de la valeur + incertitude
+    if var == 'steric':
+        sel_mean = ds['steric_mean'].ffill('lon', 3).bfill('lon', 3)
+        sel_err  = ds['steric_sterr'].ffill('lon', 3).bfill('lon', 3)
+    elif output_type == 'abs':
+        rsl_mean = ds[f'{var}_rsl_mean'].ffill('lon', 3).bfill('lon', 3)
+        rad_mean = ds[f'{var}_rad_mean'].ffill('lon', 3).bfill('lon', 3)
+        rsl_err  = ds[f'{var}_rsl_sterr'].ffill('lon', 3).bfill('lon', 3)
+        rad_err  = ds[f'{var}_rad_sterr'].ffill('lon', 3).bfill('lon', 3)
         
-    sel_da = sel_da/10 # Convert from mm to cm
+        sel_mean = rsl_mean + rad_mean
+        sel_err  = np.sqrt(rsl_err**2 + rad_err**2)
+    else:
+        sel_mean = ds[f'{var}_{output_type}_mean'].ffill('lon', 3).bfill('lon', 3)
+        sel_err  = ds[f'{var}_{output_type}_sterr'].ffill('lon', 3).bfill('lon', 3)
+        
+    # Conversion mm -> cm et extraction au point le plus proche
+    sub_ds = xr.Dataset({'mean': sel_mean / 10.0, 'err': sel_err / 10.0})
+    loc_ds = sub_ds.sel(lat=coord[0], lon=coord[1], method='nearest')
     
-    loc_da = sel_da.sel(lat = coord[0], 
-                        lon = coord[1], 
-                        method = 'nearest')
+    fr_name = {
+        'tws': 'TWS', 
+        'AIS': 'Antarctica', 
+        'GrIS': 'Greenland', 
+        'glac': 'Glaciers',
+        'steric': 'Steric'
+    }
+    col_name = fr_name[var]
+    err_name = f"{col_name}_err"
     
-    fr_name = {'tws' : 'TWS', 
-           'AIS' : 'Antarctica', 
-           'GrIS' : 'Greenland', 
-           'glac' : 'Glaciers'}
-    
-    df = loc_da.squeeze().reset_coords(drop=True).to_dataframe(name=fr_name[var])    
+    df = (
+        loc_ds.squeeze()
+        .reset_coords(drop=True)
+        .to_dataframe()
+        .rename(columns={'mean': col_name, 'err': err_name})
+    )
+    df.index = df.index.astype(int)
+    df.index.name = 'time'
     
     if extrap:
         nby = 10
-        trend = np.polyfit(df.index[-nby:], df.iloc[-nby:], 1)
+        # Extrapolation linéaire sur la valeur moyenne
+        trend = np.polyfit(df.index[-nby:], df[col_name].iloc[-nby:], 1)
+        # On maintient la dernière incertitude connue (ou on la fait croître)
+        last_err = df[err_name].iloc[-1]
         
-        for i in range(8):
-            df.loc[df.index.max() + 1] = (trend[1]+trend[0]*(df.index.max()+1))
-    
+        for _ in range(8):
+            next_year = df.index.max() + 1
+            df.loc[next_year] = [trend[1] + trend[0] * next_year, last_err]
+            
+    ds.close()
     return df
+
 
 def contrib_imbie3_2026(coord, var, output_type='rsl'):
     '''
